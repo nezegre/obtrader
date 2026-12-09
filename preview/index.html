@@ -151,6 +151,7 @@
         .detail-alarm:active { background: rgba(22, 247, 209, 0.2); color: #16f7d1; }
         .detail-alarm.has-alarm { color: #16f7d1; border-color: #16f7d1; }
         .detail-back { background: #1e2329; color: #eaecef; border: 1px solid #2b313a; border-radius: 6px; padding: 6px 12px; font-size: 16px; cursor: pointer; }
+        #detailTitle { display: none; } /* başlık zaten grafiğin üstünde var */
         body.detail-open { overflow: hidden; }
         .chart-ob-wrapper {
             display: flex;
@@ -162,12 +163,15 @@
         @media (min-width: 900px) {
             .chart-ob-wrapper {
                 flex-direction: row;
+                flex-wrap: wrap;
                 align-items: stretch;
             }
+            #detailView.open .detail-bar { flex: 0 0 100%; }
             .chart-container-box, .ob-drawer {
                 flex: 1;
                 margin-top: 0 !important;
             }
+            .chart-ob-wrapper .chart-container-box { height: auto; min-height: 560px; }
         }
 
         .chart-container-box {
