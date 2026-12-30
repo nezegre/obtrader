@@ -1407,7 +1407,37 @@
             tickerTimers.forEach(clearInterval);
             tickerSockets = []; tickerTimers = [];
             const want = wantedTickers();
-            Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) openTicker(ex, syms); });
+            Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) { seedTickers(ex, syms); openTicker(ex, syms); } });
+        }
+        /* İlk açılışta son fiyatı REST ile çek: hacimsiz coinde WebSocket işlem olmadan mesaj göndermez, fiyat '--' kalırdı */
+        async function seedTickers(ex, syms) {
+            const need = syms.filter(s => !lastPrices[ik(ex, s)]);
+            if (!need.length) return;
+            const get = async u => { const r = await fetch(u); if (!r.ok) throw new Error(r.status); return r.json(); };
+            const safe = fn => fn().catch(err => console.warn('seed', ex, err));
+            try {
+                if (ex === 'BINANCE') {
+                    const j = await get('https://api.binance.com/api/v3/ticker/24hr?symbols=' + encodeURIComponent(JSON.stringify(need.map(s => exSym(ex, s)))));
+                    j.forEach(d => onTick(ex, d.symbol.toLowerCase(), +d.lastPrice, +d.priceChangePercent));
+                } else if (ex === 'OKX') {
+                    const want = new Set(need.map(s => exSym(ex, s)));
+                    const j = await get('https://www.okx.com/api/v5/market/tickers?instType=SPOT');
+                    (j.data || []).filter(d => want.has(d.instId)).forEach(d => onTick(ex, fromExSym(d.instId), +d.last, (d.last / d.open24h - 1) * 100));
+                } else if (ex === 'BITFINEX') {
+                    const j = await get('https://api-pub.bitfinex.com/v2/tickers?symbols=' + need.map(s => exSym(ex, s)).join(','));
+                    j.forEach(d => onTick(ex, fromExSym(d[0]), +d[7], d[6] * 100));
+                } else if (ex === 'COINBASE') {
+                    await Promise.all(need.map(s => safe(async () => {
+                        const id = exSym(ex, s), d = await get(`https://api.exchange.coinbase.com/products/${id}/stats`);
+                        onTick(ex, fromExSym(id), +d.last, (d.last / d.open - 1) * 100);
+                    })));
+                } else if (ex === 'KUCOIN') {
+                    await Promise.all(need.map(s => safe(async () => {
+                        const j = await get('https://api.kucoin.com/api/v1/market/stats?symbol=' + exSym(ex, s));
+                        if (j.data && j.data.last) onTick(ex, fromExSym(exSym(ex, s)), +j.data.last, j.data.changeRate * 100);
+                    })));
+                }
+            } catch (err) { console.warn('seed', ex, err); }
         }
         function keepAlive(ws, fn, ms) { const t = setInterval(() => { if (ws.readyState === 1) fn(); }, ms); tickerTimers.push(t); }
         async function openTicker(ex, syms) {
