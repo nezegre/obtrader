@@ -1407,7 +1407,7 @@
             tickerTimers.forEach(clearInterval);
             tickerSockets = []; tickerTimers = [];
             const want = wantedTickers();
-            Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) { seedTickers(ex, syms); openTicker(ex, syms); } });
+            Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) { seedTickers(ex, syms); openTicker(ex, syms); [4000, 10000].forEach(ms => setTimeout(() => seedTickers(ex, syms), ms)); } });
         }
         /* İlk açılışta son fiyatı REST ile çek: hacimsiz coinde WebSocket işlem olmadan mesaj göndermez, fiyat '--' kalırdı */
         async function seedTickers(ex, syms) {
@@ -1417,8 +1417,12 @@
             const safe = fn => fn().catch(err => console.warn('seed', ex, err));
             try {
                 if (ex === 'BINANCE') {
-                    const j = await get('https://api.binance.com/api/v3/ticker/24hr?symbols=' + encodeURIComponent(JSON.stringify(need.map(s => exSym(ex, s)))));
-                    j.forEach(d => onTick(ex, d.symbol.toLowerCase(), +d.lastPrice, +d.priceChangePercent));
+                    const put = d => onTick(ex, d.symbol.toLowerCase(), +d.lastPrice, +d.priceChangePercent);
+                    try {
+                        (await get('https://api.binance.com/api/v3/ticker/24hr?symbols=' + encodeURIComponent(JSON.stringify(need.map(s => exSym(ex, s)))))).forEach(put);
+                    } catch (e) { // toplu istek tek geçersiz parite yüzünden komple düşer: tek tek dene
+                        await Promise.all(need.map(s => safe(async () => put(await get('https://api.binance.com/api/v3/ticker/24hr?symbol=' + exSym(ex, s))))));
+                    }
                 } else if (ex === 'OKX') {
                     const want = new Set(need.map(s => exSym(ex, s)));
                     const j = await get('https://www.okx.com/api/v5/market/tickers?instType=SPOT');
