@@ -903,9 +903,11 @@
         /* Son bilinen fiyat önbelleği: açılışta anında göster (soluk), canlı veri gelince güncelle */
         var priceCache = {}, priceCacheTimer = null, lowTrade = {};
         try { priceCache = JSON.parse(localStorage.getItem('obt_pc') || '{}') || {}; } catch (e) { priceCache = {}; }
-        function freshCache(k) { const c = priceCache[k]; return c && c.t && Date.now() - c.t < 600000 ? c : null; } // 10 dk'dan eski fiyat gösterilmez
+        const CACHE_ENABLED = false; // son fiyat önbelleği kapalı: her açılışta canlı veri beklenir
+        if (!CACHE_ENABLED) { try { localStorage.removeItem('obt_pc'); } catch (e) {} priceCache = {}; }
+        function freshCache(k) { if (!CACHE_ENABLED) return null; const c = priceCache[k]; return c && c.t && Date.now() - c.t < 600000 ? c : null; } // 10 dk'dan eski fiyat gösterilmez
         function savePriceCacheSoon() {
-            if (priceCacheTimer) return;
+            if (!CACHE_ENABLED || priceCacheTimer) return;
             priceCacheTimer = setTimeout(() => { priceCacheTimer = null; try { localStorage.setItem('obt_pc', JSON.stringify(priceCache)); } catch (e) {} }, 4000);
         }
         let tvWidget = null;
@@ -1425,7 +1427,7 @@
             const want = wantedTickers();
             Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) { if (SEED_ENABLED) seedTickers(ex, syms); openTicker(ex, syms); markLowTrade(ex, syms); } });
         }
-        /* 2,5 sn'de hâlâ fiyat yoksa '--' yerine 'Düşük işlem' göster (hacimsiz coin: işlem olmadan canlı veri gelmez) */
+        /* 2 sn'de hâlâ fiyat yoksa '--' yerine 'Düşük işlem' göster (hacimsiz coin: işlem olmadan canlı veri gelmez) */
         const SEED_ENABLED = false; // REST ile son fiyat çekme kapalı: hacimsiz coinde işlem gelene kadar 'Düşük işlem' görünür
         function markLowTrade(ex, syms) {
             if (!navigator.onLine) return;
@@ -1435,7 +1437,7 @@
                 lowTrade[k] = 1;
                 const el = document.getElementById('price-' + k);
                 if (el && !lastPrices[k]) { el.innerText = i18n[currentLang].lowTrade; el.classList.add('lowtrade'); }
-            }), 2500); // WebSocket'in ilk fiyatı getirmesi için süre
+            }), 2000); // WebSocket'in ilk fiyatı getirmesi için süre
         }
         /* İlk açılışta son fiyatı REST ile çek: hacimsiz coinde WebSocket işlem olmadan mesaj göndermez, fiyat '--' kalırdı */
         async function seedTickers(ex, syms) {
