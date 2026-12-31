@@ -129,6 +129,7 @@
 
         .card-body { display: flex; justify-content: center; align-items: center; flex-grow: 1; }
         .stale { opacity: .55; }
+        .price.lowtrade { font-size: 12px; font-weight: 600; font-family: inherit; color: #f0b90b; }
         .price { font-size: 16px; font-weight: 700; font-family: monospace; color: #fff; text-align: center; }
 
         .card-add-box {
@@ -686,6 +687,7 @@
                 alarmTargetText: "Target Price",
                 alarmVolText: "Min Volume",
                 toastPrice: "🔔 ALARM: {sym} reached target price ${target}!",
+                lowTrade: "Low activity",
                 toastWhaleSell: "🚨 WHALE ORDER: ${vol} SELL wall on {sym}!",
                 toastWhaleBuy: "🚨 WHALE ORDER: ${vol} BUY wall on {sym}!",
                 toastRemoved: "{sym} removed from list.",
@@ -743,6 +745,7 @@
                 alarmTargetText: "目标价",
                 alarmVolText: "最小额",
                 toastPrice: "🔔 预警: {sym} 已达到目标价 ${target}!",
+                lowTrade: "交易稀少",
                 toastWhaleSell: "🚨 巨鲸大单: {sym} 出现 ${vol} 卖盘!",
                 toastWhaleBuy: "🚨 巨鲸大单: {sym} 出现 ${vol} 买盘!",
                 toastRemoved: "{sym} 已移除。",
@@ -794,6 +797,7 @@
                 alarmTargetText: "Цель",
                 alarmVolText: "Мин. объём",
                 toastPrice: "🔔 АЛЕРТ: {sym} достиг цены ${target}!",
+                lowTrade: "Мало сделок",
                 toastWhaleSell: "🚨 КИТ: стена на продажу ${vol} по {sym}!",
                 toastWhaleBuy: "🚨 КИТ: стена на покупку ${vol} по {sym}!",
                 toastRemoved: "{sym} удалён из списка.",
@@ -851,6 +855,7 @@
                 alarmTargetText: "Hedef Fiyat",
                 alarmVolText: "Min Hacim",
                 toastPrice: "🔔 ALARM: {sym} hedeflenen {target} $ seviyesine ulaştı!",
+                lowTrade: "Düşük işlem",
                 toastWhaleSell: "🚨 BALİNA EMRİ: {sym} tahtasında ${vol} SATIM duvarı belirdi!",
                 toastWhaleBuy: "🚨 BALİNA EMRİ: {sym} tahtasında ${vol} ALIM duvarı belirdi!",
                 toastRemoved: "{sym} listeden kaldırıldı.",
@@ -896,7 +901,7 @@
         let alarms = {};
         let lastPrices = {};
         /* Son bilinen fiyat önbelleği: açılışta anında göster (soluk), canlı veri gelince güncelle */
-        var priceCache = {}, priceCacheTimer = null;
+        var priceCache = {}, priceCacheTimer = null, lowTrade = {};
         try { priceCache = JSON.parse(localStorage.getItem('obt_pc') || '{}') || {}; } catch (e) { priceCache = {}; }
         function freshCache(k) { const c = priceCache[k]; return c && c.t && Date.now() - c.t < 600000 ? c : null; } // 10 dk'dan eski fiyat gösterilmez
         function savePriceCacheSoon() {
@@ -1182,7 +1187,7 @@
                         </div>
                     </div>
                     <div class="card-body">
-                        <div class="price${(!lastPrices[key] && freshCache(key)) ? ' stale' : ''}" id="price-${key}">${lastPrices[key] ? fmtPrice(lastPrices[key]) : freshCache(key) ? fmtPrice(priceCache[key].p) : '--'}</div>
+                        <div class="price${(!lastPrices[key] && freshCache(key)) ? ' stale' : (!lastPrices[key] && lowTrade[key]) ? ' lowtrade' : ''}" id="price-${key}">${lastPrices[key] ? fmtPrice(lastPrices[key]) : freshCache(key) ? fmtPrice(priceCache[key].p) : lowTrade[key] ? i18n[currentLang].lowTrade : '--'}</div>
                     </div>
                 `;
                 grid.appendChild(card);
@@ -1385,7 +1390,8 @@
             const k = ik(ex, sym);
             const priceEl = document.getElementById(`price-${k}`);
             const changeEl = document.getElementById(`change-${k}`);
-            if (priceEl) { priceEl.innerText = fmtPrice(price); priceEl.classList.remove('stale'); }
+            if (priceEl) { priceEl.innerText = fmtPrice(price); priceEl.classList.remove('stale', 'lowtrade'); }
+            delete lowTrade[k];
             if (isFinite(change)) { priceCache[k] = { p: price, c: change, t: Date.now() }; savePriceCacheSoon(); }
             if (changeEl && isFinite(change)) {
                 changeEl.innerText = `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`;
@@ -1417,7 +1423,18 @@
             tickerTimers.forEach(clearInterval);
             tickerSockets = []; tickerTimers = [];
             const want = wantedTickers();
-            Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) { seedTickers(ex, syms); openTicker(ex, syms); [4000, 10000].forEach(ms => setTimeout(() => seedTickers(ex, syms), ms)); } });
+            Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) { seedTickers(ex, syms); openTicker(ex, syms); [4000, 10000].forEach(ms => setTimeout(() => { seedTickers(ex, syms); if (ms === 4000) markLowTrade(ex, syms); }, ms)); } });
+        }
+        /* 4 sn'de hâlâ fiyat yoksa '--' yerine 'Düşük işlem' göster (hacimsiz coin: işlem olmadan canlı veri gelmez) */
+        function markLowTrade(ex, syms) {
+            if (!navigator.onLine) return;
+            setTimeout(() => syms.forEach(sy => {
+                const k = ik(ex, sy);
+                if (lastPrices[k] || freshCache(k)) return;
+                lowTrade[k] = 1;
+                const el = document.getElementById('price-' + k);
+                if (el && !lastPrices[k]) { el.innerText = i18n[currentLang].lowTrade; el.classList.add('lowtrade'); }
+            }), 1500); // seed isteklerine süre tanı
         }
         /* İlk açılışta son fiyatı REST ile çek: hacimsiz coinde WebSocket işlem olmadan mesaj göndermez, fiyat '--' kalırdı */
         async function seedTickers(ex, syms) {
