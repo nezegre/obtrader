@@ -1423,9 +1423,10 @@
             tickerTimers.forEach(clearInterval);
             tickerSockets = []; tickerTimers = [];
             const want = wantedTickers();
-            Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) { seedTickers(ex, syms); openTicker(ex, syms); [4000, 10000].forEach(ms => setTimeout(() => { seedTickers(ex, syms); if (ms === 4000) markLowTrade(ex, syms); }, ms)); } });
+            Object.entries(want).forEach(([ex, set]) => { const syms = [...set]; if (syms.length) { if (SEED_ENABLED) seedTickers(ex, syms); openTicker(ex, syms); markLowTrade(ex, syms); } });
         }
-        /* 4 sn'de hâlâ fiyat yoksa '--' yerine 'Düşük işlem' göster (hacimsiz coin: işlem olmadan canlı veri gelmez) */
+        /* 2,5 sn'de hâlâ fiyat yoksa '--' yerine 'Düşük işlem' göster (hacimsiz coin: işlem olmadan canlı veri gelmez) */
+        const SEED_ENABLED = false; // REST ile son fiyat çekme kapalı: hacimsiz coinde işlem gelene kadar 'Düşük işlem' görünür
         function markLowTrade(ex, syms) {
             if (!navigator.onLine) return;
             setTimeout(() => syms.forEach(sy => {
@@ -1434,7 +1435,7 @@
                 lowTrade[k] = 1;
                 const el = document.getElementById('price-' + k);
                 if (el && !lastPrices[k]) { el.innerText = i18n[currentLang].lowTrade; el.classList.add('lowtrade'); }
-            }), 1500); // seed isteklerine süre tanı
+            }), 2500); // WebSocket'in ilk fiyatı getirmesi için süre
         }
         /* İlk açılışta son fiyatı REST ile çek: hacimsiz coinde WebSocket işlem olmadan mesaj göndermez, fiyat '--' kalırdı */
         async function seedTickers(ex, syms) {
