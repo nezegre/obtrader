@@ -128,6 +128,7 @@
         }
 
         .card-body { display: flex; justify-content: center; align-items: center; flex-grow: 1; }
+        .stale { opacity: .55; }
         .price { font-size: 16px; font-weight: 700; font-family: monospace; color: #fff; text-align: center; }
 
         .card-add-box {
@@ -894,6 +895,13 @@
         let tickerWs, depthWs;
         let alarms = {};
         let lastPrices = {};
+        /* Son bilinen fiyat önbelleği: açılışta anında göster (soluk), canlı veri gelince güncelle */
+        var priceCache = {}, priceCacheTimer = null;
+        try { priceCache = JSON.parse(localStorage.getItem('obt_pc') || '{}') || {}; } catch (e) { priceCache = {}; }
+        function savePriceCacheSoon() {
+            if (priceCacheTimer) return;
+            priceCacheTimer = setTimeout(() => { priceCacheTimer = null; try { localStorage.setItem('obt_pc', JSON.stringify(priceCache)); } catch (e) {} }, 4000);
+        }
         let tvWidget = null;
         let isInitialAsksScrollDone = false;
 
@@ -1168,12 +1176,12 @@
                             <span class="exchange-badge">${item.exchange || 'BINANCE'}</span>
                         </div>
                         <div class="header-right">
-                            <div class="change" id="change-${key}">%0.00</div>
+                            <div class="change${(!lastPrices[key] && priceCache[key]) ? ' stale ' + (priceCache[key].c >= 0 ? 'up' : 'down') : ''}" id="change-${key}">${(!lastPrices[key] && priceCache[key] && isFinite(priceCache[key].c)) ? (priceCache[key].c >= 0 ? '+' : '') + priceCache[key].c.toFixed(2) + '%' : '%0.00'}</div>
                             <div class="more-btn ${hasAlarm ? 'has-alarm' : ''}" onclick="openAlarmModal('${key}', '${item.name}')">⋮</div>
                         </div>
                     </div>
                     <div class="card-body">
-                        <div class="price" id="price-${key}">${lastPrices[key] ? fmtPrice(lastPrices[key]) : '--'}</div>
+                        <div class="price${(!lastPrices[key] && priceCache[key]) ? ' stale' : ''}" id="price-${key}">${lastPrices[key] ? fmtPrice(lastPrices[key]) : priceCache[key] ? fmtPrice(priceCache[key].p) : '--'}</div>
                     </div>
                 `;
                 grid.appendChild(card);
@@ -1376,7 +1384,8 @@
             const k = ik(ex, sym);
             const priceEl = document.getElementById(`price-${k}`);
             const changeEl = document.getElementById(`change-${k}`);
-            if (priceEl) priceEl.innerText = fmtPrice(price);
+            if (priceEl) { priceEl.innerText = fmtPrice(price); priceEl.classList.remove('stale'); }
+            if (isFinite(change)) { priceCache[k] = { p: price, c: change }; savePriceCacheSoon(); }
             if (changeEl && isFinite(change)) {
                 changeEl.innerText = `${change >= 0 ? '+' : ''}${change.toFixed(2)}%`;
                 changeEl.className = `change ${change >= 0 ? 'up' : 'down'}`;
